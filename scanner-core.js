@@ -225,6 +225,34 @@
     return out;
   }
 
+
+  // Near-miss: passes every Triple Confirmation condition and fails ONLY the R/R filter.
+  // Returns the price at which R/R would reach P.minRR (stop 2×ATR, target = 20d high), or null.
+  //   entryRR: hi20 - 2*minRR*ATR   (R/R = (hi20 - e) / (2*ATR) = minRR)
+  //   pullbackValid: entryRR still above EMA20, i.e. the structure survives a pullback to that price
+  // row: same shape as computeFlags (atr, hi20, ema20, ema50, rsi, volRatio); F: computeFlags result
+  function nearMiss(row, F, params) {
+    const P = Object.assign({}, DEFAULT_PARAMS, params || {});
+    if (!row || !F || !F.flags) return null;
+    if (!(row.atr > 0) || !(row.hi20 > 0) || !(F.cur > 0)) return null;
+    const warn = F.flags.filter(f => f.level !== 'info');
+    if (warn.length !== 1 || warn[0].code !== 'RR_LOW') return null;   // block/hide/other warn => not a near-miss
+    const rsiInBand = row.rsi != null && row.rsi >= P.rsiLo && row.rsi <= P.rsiHi;
+    const vr = row.volRatio;
+    const volOk = vr != null && (vr >= 1 || (vr >= 0.8 && rsiInBand));
+    if (!volOk) return null;
+    const r2 = x => Math.round(x * 100) / 100;
+    const entryRR = row.hi20 - 2 * P.minRR * row.atr;
+    if (!(entryRR > 0)) return null;
+    return {
+      cur: r2(F.cur), hi20: row.hi20, atr: row.atr, rrNow: F.rrLive == null ? null : r2(F.rrLive),
+      entryRR: r2(entryRR), stopAtEntry: r2(entryRR - 2 * row.atr),
+      distPct: r2((F.cur / entryRR - 1) * 100),
+      pullbackValid: entryRR > row.ema20,
+      breakoutLevel: row.hi20,
+    };
+  }
+
   function holdingsMap(pf) {
     const m = {};
     if (!pf) return m;
@@ -237,7 +265,7 @@
   const api = {
     DEFAULT_PARAMS, MARKET_HOLIDAYS, ETFS, isoAddDays, isSession, sessionsBetween, daysTo, nyDate,
     lastCompletedSession, realRR, calcEMA, calcRSI, calcATR, volumeRatio, computeFlags, has, isClean,
-    capScore, mergeEarnings, holdingsMap,
+    capScore, mergeEarnings, nearMiss, holdingsMap,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.ScannerCore = api;

@@ -757,6 +757,7 @@ async function processStock(ticker,isManual=false,asOf=CORE.lastCompletedSession
       earningBlocked:CORE.has(F.flags,'EARNINGS_BLOCK'),earningCaution:earn.caution,
       barDate,priceDate:barDate,barSource,sessionsBehind:F.sessionsBehind,tradingDaysOld:F.sessionsBehind,isStale:F.sessionsBehind>=1,
       flags:F.flags,stopBroken:CORE.has(F.flags,'STOP_BROKEN'),holding,
+      nearMiss:CORE.nearMiss({atr,hi20:recentHigh20,ema20,ema50,rsi,volRatio},F,PARAMS),
       emaStackOk:!!(ema20&&ema50&&ema20>ema50),rsiAboveBand:rsi>PARAMS.rsiHi,ema20slope6,lastBarGapPct,hasLargeGap:lastBarGapPct>=3,
       w52Low,w52High,w52Pct,w52Val,ema20,ema50,atr,isManual,setupWarning};
   }catch(e){console.warn('processStock',ticker,e);return null}
@@ -1117,6 +1118,19 @@ function renderScanHealth(rows){
 }
 function toggleShowStale(){showStale=!showStale;renderResults();}
 
+
+// NEAR-MISS-PANEL:BEGIN
+function renderNearMisses(rows){
+  if(!rows||!rows.length)return'';
+  const body=rows.map(r=>{const m=r.nearMiss;
+    const pull=m.pullbackValid?`<span style="color:#4ade80">$${m.entryRR.toFixed(2)}</span> <span style="color:#777">(${m.distPct>0?'-':''}${Math.abs(m.distPct).toFixed(1)}% desde aquí)</span>`:`<span style="color:#777">sin pullback válido (&lt; EMA20)</span>`;
+    return`<div class="best-entry-row"><span class="best-entry-ticker">${r.t}</span>
+      <span class="best-entry-meta">$${m.cur.toFixed(2)} · R/R ahora ${m.rrNow==null?'—':m.rrNow} · máx 20d $${m.hi20} · ATR ${m.atr}</span>
+      <div style="text-align:right;font-size:12px;min-width:210px"><div>Pullback R/R 1.5: ${pull}</div><div style="color:#60a5fa">Ruptura: cierre &gt; $${m.breakoutLevel} (recalcular)</div></div></div>`;}).join('');
+  return`<div class="section-divider" style="background:#0f1a14;border-color:#1f4a2f;color:#4ade80">🎯 Casi-señales — pasan todo salvo R/R (${rows.length})</div>${body}`;
+}
+// NEAR-MISS-PANEL:END
+
 function renderResults(){
   let filtered=[...allResults];
   if(filters.setup!=='all')filtered=filtered.filter(r=>r.setup===filters.setup);
@@ -1147,6 +1161,7 @@ function renderResults(){
   const tier3=actionable.filter(r=>r._tier.tier===3);
   let html=health+staleToggle+'<div class="results-header"><span>Instrumento · Nivel</span><span>Precio</span><span>Cambio</span><span>RSI</span><span>EMA20/50</span><span>Vol Ratio</span><span>Entry / ATR Stop</span><span>Rango 52W</span><span>Score</span></div>';
   const section=(rows,title,cls,style,ranked)=>{if(!rows.length)return;html+=`<div class="section-divider ${cls}" style="${style}">${title} (${rows.length})</div>`;rows.forEach((r,k)=>{html+=buildCard(r,filtered.indexOf(r),ranked?k+1:0)});};
+  html+=renderNearMisses(actionable.filter(r=>r.nearMiss));
   section(tier1,'✓ Triple Confirmation sin banderas — Entrada inmediata','div-tier-1','',true);
   section(tier2,'⚡ En Radar — Monitorear (incluye señales con banderas)','div-tier-2','',true);
   section(tier3,'◎ En Seguimiento — Sin señal activa','div-tier-3','',true);
