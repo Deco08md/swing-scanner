@@ -2,6 +2,7 @@ import json
 import os
 import time
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 import yfinance as yf
 
@@ -13,11 +14,18 @@ RETRIES = 3
 os.makedirs('data', exist_ok=True)
 now_utc = datetime.now(timezone.utc)
 run_at = now_utc.strftime('%Y-%m-%dT%H:%M:%SZ')
+now_et = now_utc.astimezone(ZoneInfo('America/New_York'))
+today_et = now_et.strftime('%Y-%m-%d')
+# A daily bar is only final after the 16:00 ET close (+15 min for Yahoo to settle).
+# Scheduled runs can be delayed into market hours: never store today's bar before then.
+partial_cutoff = today_et if now_et.weekday() < 5 and (now_et.hour, now_et.minute) < (16, 15) else None
 
 
 def to_payload(ticker, df):
     df = df.dropna(subset=['Close'])
     df = df[df['Close'] > 0]
+    if partial_cutoff:
+        df = df[[d.strftime('%Y-%m-%d') < partial_cutoff for d in df.index]]
     if len(df) < 52:
         raise ValueError(f"only {len(df)} bars")
     df = df.tail(260)
@@ -45,11 +53,15 @@ def download_single(ticker):
 def existing_last_date(ticker):
     try:
         with open(f"data/{ticker}.json") as f:
-            return json.load(f)['dates'][-1]
+            last = json.load(f)['dates'][-1]
+        # A previously stored partial bar must not block replacing it with complete bars
+        return None if partial_cutoff and last >= partial_cutoff else last
     except Exception:
         return None
 
 
+if partial_cutoff:
+    print(f"Mercado sin cerrar ({now_et:%H:%M} ET): se descartan barras del {partial_cutoff}")
 print(f"Descargando {len(TICKERS)} tickers con yfinance (batch, sin ajuste por dividendos)...")
 raw = yf.download(
     tickers=' '.join(TICKERS),
@@ -138,6 +150,7 @@ manifest = {
     'stale_tickers': stale,
     'last_dates': last_by_ticker,
     'adjusted': 'splits',
+    'partial_cutoff': partial_cutoff,
 }
 with open('data/manifest.json', 'w') as f:
     json.dump(manifest, f, separators=(',', ':'))
